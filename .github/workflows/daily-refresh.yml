@@ -1,0 +1,57 @@
+name: Daily refresh
+
+on:
+  schedule:
+    # Beijing 07:45 / 09:00 / 16:00 / 23:00. The exchange posts next-day share
+    # counts during the morning window, hence two early slots.
+    - cron: "45 23 * * *"
+    - cron: "0 1 * * *"
+    - cron: "0 8 * * *"
+    - cron: "0 15 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# One refresh at a time: slots can be queued together by the scheduler, and two
+# concurrent pushes would race on main.
+concurrency:
+  group: daily-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install --quiet akshare pandas requests
+
+      - name: Refresh shares, NAV and the report
+        run: |
+          python refresh.py || (echo "::warning::first pass failed, retrying in 60s"; sleep 60; python refresh.py)
+
+      - name: Export the radar feed
+        run: python export_radar_feed.py
+
+      - name: Commit caches and feed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add radar_feed.json _etf_shares_cache.json _kline_cache.json
+          if git diff --cached --quiet; then
+            echo "no change"
+          else
+            git commit -m "chore: refresh $(date -u +%F\ %H:%M)Z"
+            for i in 1 2 3; do
+              if git pull --rebase --autostash origin main >/dev/null 2>&1 && git push; then
+                echo "pushed on attempt $i"; break
+              fi
+              echo "::warning::push attempt $i failed"; sleep 15
+            done
+          fi

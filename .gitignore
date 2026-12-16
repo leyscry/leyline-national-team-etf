@@ -1,0 +1,10 @@
+# Generated every run; the radar only consumes radar_feed.json.
+国家队ETF每日净买入卖出报表.html
+全市场宽基指数基金统计.html
+index.html
+broad.html
+report_latest.html
+etf-flow.html
+etf-flow-broad.html
+*.png
+__pycache__/
